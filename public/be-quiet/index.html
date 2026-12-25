@@ -18,6 +18,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%}
 #start img{width:min(560px,80vw);max-height:32vh;object-fit:contain}
 #start p{max-width:460px;margin:0;color:#bbb}
 #erro{color:#ffb020}
+button:disabled{opacity:.4;cursor:default}
 button,select{font:inherit;color:#fff;background:#222;border:1px solid #555;border-radius:6px;padding:8px 12px;cursor:pointer}
 #go{background:#fff;color:#000;border-color:#fff;padding:12px 28px;font-weight:600}
 #panel{position:fixed;left:16px;bottom:16px;width:290px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);overflow:auto;padding:16px;background:#111;border:1px solid #444;border-radius:10px;z-index:2;display:grid;gap:12px}
@@ -51,7 +52,10 @@ html{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit
   <div>BPM: <b id="bpm">procurando...</b><br>Intensidade: <b id="ener">normal</b></div>
   <label>Microfone<select id="mic"></select></label>
   <label>Visual<select id="mode"><option value="0">1. Strobe</option><option value="1">2. Feixes</option><option value="2">3. Círculos</option><option value="3">4. Barras</option><option value="4" selected>5. Psicodélico</option><option value="5">6. Cosmos</option><option value="6">7. BE QUIET</option><option value="7">8. VYNY</option><option value="8">9. MATRIX</option><option value="9">0. HEMIT</option></select></label>
-  <label>Logo<select id="logoSel"><option>BE QUIET</option><option>VYNY</option><option>MATRIX</option><option>HEMIT</option></select></label>
+  <div id="ciclo" hidden>No ciclo agora: <b id="cicloNome"></b><br><small>Próxima troca: <span id="cicloTempo"></span></small></div>
+  <label>Rotação automática<select id="rot"><option value="0">Desligada</option><option value="1">Ligada</option></select></label>
+  <label id="rotCfg" hidden><span>Trocar a cada: <b id="rotMinV"></b></span><input id="rotMin" type="range" min="0.5" max="30" step="0.5" value="3"></label>
+  <label>Logo<select id="logoSel"><option>BE QUIET</option><option>VYNY</option><option>MATRIX</option><option>HEMIT</option><option>Sem logo</option></select></label>
   <label>Cores<select id="pal"><option value="bw">Preto e branco</option><option value="cor">Coloridas</option></select></label>
   <label>Ritmo dos flashes<select id="div"><option value="1">1 por batida</option><option value="0.5">1 a cada 2 batidas</option><option value="0.25">1 a cada 4 batidas</option><option value="2">2 por batida</option></select></label>
   <label><span>Sensibilidade: <b id="sensV"></b></span><input id="sens" type="range" min="1" max="10" value="6"></label>
@@ -74,8 +78,11 @@ for(const[nome,w,b]of[['BE QUIET','data:image/png;base64,iVBORw0KGgoAAAANSUhEUgA
 }
 Object.assign(LOGO,LOGOS['BE QUIET']);
 function trocaLogo(nome,mostrar){
-  if(!LOGOS[nome])return;Object.assign(LOGO,LOGOS[nome]);$('logoSel').value=nome;
-  const i=document.querySelector('#start img');i.src=LOGO.white.src;i.alt=nome;
+  const sem=nome==='Sem logo';if(!LOGOS[nome]&&!sem)return;
+  const antes=$('logoBtn').disabled;$('logoSel').value=nome;$('logoBtn').disabled=sem;
+  const i=document.querySelector('#start img');i.hidden=sem;
+  if(!sem){Object.assign(LOGO,LOGOS[nome]);i.src=LOGO.white.src;i.alt=nome}
+  if(antes!==sem&&+$('mode').value>=6)rotReinicia();
   try{localStorage.setItem('logo',nome)}catch(e){}
   if(mostrar)logoWanted=true;
 }
@@ -126,7 +133,7 @@ function micError(e){
 $('go').onclick=async()=>{
   if(!navigator.mediaDevices){$('erro').textContent='O microfone só funciona em um endereço https. Hospede esta página e abra o link.';return}
   try{await openMic();await listMics();$('start').hidden=true;$('panel').hidden=false;keepAwake();
-    logoNext=performance.now()+4000;if(!running){running=true;requestAnimationFrame(frame)}
+    logoNext=performance.now()+4000;ROT.desde=performance.now();if(!running){running=true;requestAnimationFrame(frame)}
   }catch(e){$('erro').textContent=micError(e)}
 };
 $('mic').onchange=async e=>{try{await openMic(e.target.value)}catch(x){alert(micError(x));listMics()}};
@@ -158,9 +165,9 @@ function onBeat(t){
   if(!rings.length||rings[rings.length-1].r>.12)rings.push({r:0,c:color,w:EF.ag});if(rings.length>8)rings.shift();
   beams=Array.from({length:Math.max(1,Math.round(8*EF.ag**1.5))},()=>({a:Math.random()*Math.PI*2,w:(.04+Math.random()*.1)*(.4+.6*EF.ag)}));
   spin=rnd(-1,1);zoom=pick([.97,1.015,1.03,1.045]);
-  if(+$('mode').value===4){const n=EF.ag<.4?(shapes.length<2?1:0):Math.round((1+Math.random()*2)*EF.ag);for(let i=0;i<n;i++)shapes.push(newShape());shapes=shapes.slice(EF.ag>1.15?-14:-9)}
-  if(+$('mode').value===5)cosBeat(t);
-  if(+$('mode').value>=6){bqBeat();const n=EF.ag<.4?(shapes.length<1?1:0):Math.round((.3+Math.random()*1.1)*EF.ag);for(let i=0;i<n;i++)shapes.push(newShape());shapes=shapes.slice(BQ.pres<.3?-9:EF.ag>1.15?-6:-3)}
+  if(modoAtual()===4){const n=EF.ag<.4?(shapes.length<2?1:0):Math.round((1+Math.random()*2)*EF.ag);for(let i=0;i<n;i++)shapes.push(newShape());shapes=shapes.slice(EF.ag>1.15?-14:-9)}
+  if(modoAtual()===5)cosBeat(t);
+  if(modoAtual()>=6){bqBeat();const n=EF.ag<.4?(shapes.length<1?1:0):Math.round((.3+Math.random()*1.1)*EF.ag);for(let i=0;i<n;i++)shapes.push(newShape());shapes=shapes.slice(BQ.pres<.3?-9:EF.ag>1.15?-6:-3)}
   slices=Array.from({length:12},()=>Math.random()<.55?rnd(-1,1):0);
   if(logoWanted||t>=logoNext)showLogo(t);
   else if(Math.random()<.4)logoFx=Math.random()*5|0;
@@ -195,7 +202,7 @@ function trace(c,s,t){
     case'flor':for(let i=0;i<=120;i++){const a=i/120*6.2832,q=Math.cos(a*s.lados+t*.002);c.lineTo(Math.cos(a)*q,Math.sin(a)*q)}break;
   }
   const aberta=['riscos','espiral','ziguezague','ondas','arcos'].includes(s.tipo);
-  if((s.tipo==='grade'&&+$('mode').value<6)||(s.cheio&&!aberta&&+$('mode').value<6))c.fill('evenodd');else c.stroke();
+  if((s.tipo==='grade'&&modoAtual()<6)||(s.cheio&&!aberta&&modoAtual()<6))c.fill('evenodd');else c.stroke();
 }
 function drawPsico(t,dt){
   // Realimentacao: o quadro anterior volta girado e ampliado, criando o rastro.
@@ -203,7 +210,7 @@ function drawPsico(t,dt){
   const c=fx.getContext('2d'),w=fx.width,h=fx.height,m=Math.min(w,h);
   c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.clearRect(0,0,w,h);
   c.translate(w/2,h/2);c.rotate(spin*dt*1.1);const z=Math.pow(zoom,dt*60);c.scale(z,z);
-  const foto=+$('mode').value>=6&&BQ.pres>.3;c.globalAlpha=Math.pow(foto?.74:.89,dt*60);c.drawImage(fxB,-w/2,-h/2);
+  const foto=modoAtual()>=6&&BQ.pres>.3;c.globalAlpha=Math.pow(foto?.74:.89,dt*60);c.drawImage(fxB,-w/2,-h/2);
   for(const s of shapes){
     s.age+=dt;s.a+=s.va*dt*(1+bassNow*2*EF.ag);s.s*=1+s.vs*dt;
     const vida=Math.max(0,1-s.age/s.vida),R=m*s.s*(1+bassNow*.5*EF.ag);
@@ -243,7 +250,7 @@ function drawLogo(img,t,alpha){
       c.drawImage(img,u*iw,0,iw/n,ih,x0+xa,cy+y-h*q/2,xb-xa,h*q)}
   }
   // No Cosmos a logo ganha um halo da cor oposta, para se destacar do desenho.
-  if(+$('mode').value>=5||($('mode').value==='3'&&$('pal').value==='cor')){g.shadowColor=img===LOGO.black?'#fff':'#000';g.shadowBlur=W*.012}
+  if(modoAtual()>=5||(modoAtual()===3&&$('pal').value==='cor')){g.shadowColor=img===LOGO.black?'#fff':'#000';g.shadowBlur=W*.012}
   g.globalAlpha=alpha;g.drawImage(lg,(W-lw)/2,(H-lh)/2);g.globalAlpha=1;g.shadowBlur=0;g.shadowColor='transparent';
 }
 
@@ -556,9 +563,9 @@ function intensidade(dt){
   EF.ag=1+(bruto-1)*r;EF.t+=dt*1000*EF.ag;
 }
 function soltarDrop(){
-  if(+$('mode').value===5)COS.batidas=99,COS.troca=-1e9; // o Cosmos troca de figura na proxima batida
-  if(+$('mode').value>=6)bqTroca();
-  if(+$('mode').value===4||+$('mode').value>=6)for(let i=0;i<5;i++)shapes.push(newShape());
+  if(modoAtual()===5)COS.batidas=99,COS.troca=-1e9; // o Cosmos troca de figura na proxima batida
+  if(modoAtual()>=6)bqTroca();
+  if(modoAtual()===4||modoAtual()>=6)for(let i=0;i<5;i++)shapes.push(newShape());
 }
 
 // ===== Visuais 7 (BE QUIET) , 8 (VYNY), 9 (MATRIX) e 0 (HEMIT). Fotos distorcidas ao fundo + formas psicodelicas + strobe. =====
@@ -631,7 +638,7 @@ function bqBeat(){ // a foto fica 8 batidas; depois troca direto ou some por 4, 
   else if(BQ.batidas>=4)bqTroca();
 }
 function drawBQ(dt){
-  const modo=+$('mode').value;
+  const modo=modoAtual();
   if(modo!==BQ.modo){ // cada artista tem o seu grupo de fotos
     BQ.modo=modo;[BQ.ini,BQ.n]=BQ.grupos[modo];BQ.a=BQ.b=BQ.ini+(Math.random()*BQ.n|0);BQ.mix=1;BQ.prox=null;BQ.pres=0;BQ.quer=1;BQ.batidas=0;BQ.layout=Math.random()*4|0;
   }
@@ -655,18 +662,63 @@ function drawBQ(dt){
   drawPsico(EF.t,dt*EF.ag);
 }
 
+// ===== Rotacao automatica. O menu guarda a escolha da pessoa; ROT.atual e o que esta na tela. =====
+const ROT={atual:null,fila:[],desde:0};
+const modoAtual=()=>ROT.atual??+$('mode').value;
+const rotMs=()=>+$('rotMin').value*60000;
+const semLogo=()=>$('logoSel').value==='Sem logo';
+// Sem logo, a rotacao ignora o artista escolhido e fica so nos seis visuais gerais.
+const rotCasa=()=>semLogo()&&+$('mode').value>=6?-1:+$('mode').value;
+const embaralha=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function rotVai(m,t){
+  if(m!==modoAtual()){shapes=[];rings=[];beams=[];const c=fx.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,fx.width,fx.height)}
+  ROT.atual=m;ROT.desde=t;
+}
+function rotReinicia(){ // ao ligar, desligar ou trocar o visual no menu: recomeca pelo escolhido
+  const t=performance.now();ROT.fila=[];ROT.volta=false;rotVai(+$('mode').value,t);
+  if($('rot').value==='0')ROT.atual=null;
+  else if(rotCasa()<0)rotProximo(t);
+  $('rotCfg').hidden=$('ciclo').hidden=$('rot').value==='0';rotMostra(t);
+}
+function rotProximo(t){
+  const casa=rotCasa(),agora=modoAtual();
+  // Artista: volta para ele entre um visual e outro. Os visuais dos outros artistas nunca entram.
+  if(casa>=6&&agora!==casa)return rotVai(casa,t);
+  if(!ROT.fila.length){ // sorteia a ordem dos seis gerais; todos passam antes de repetir
+    ROT.fila=embaralha([0,1,2,3,4,5]);
+    if(casa<6&&!ROT.volta)ROT.fila=ROT.fila.filter(m=>m!==agora);
+    else if(ROT.fila[0]===(casa<6?agora:ROT.ultimo))ROT.fila.push(ROT.fila.shift());
+    ROT.volta=true;
+  }
+  ROT.ultimo=ROT.fila.shift();rotVai(ROT.ultimo,t);
+}
+function rotQuadro(t,batida){ // troca na batida; sem batida por 3 s, troca assim mesmo
+  if(ROT.atual===null)return;
+  const passou=t-ROT.desde-rotMs();
+  if(passou>=0&&(batida||passou>3000))rotProximo(t);
+  if(t-(ROT.ui||0)>250){ROT.ui=t;rotMostra(t)}
+}
+function rotMostra(t){
+  if(ROT.atual===null)return;
+  const s=Math.max(0,Math.ceil((ROT.desde+rotMs()-t)/1000));
+  $('cicloNome').textContent=$('mode').querySelector(`option[value="${ROT.atual}"]`).textContent;
+  $('cicloTempo').textContent=s?Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):'na próxima batida';
+}
+
 const rgb=(c,k=1)=>`rgb(${c.map(v=>Math.round(v*k)).join()})`;
 function frame(t){
   requestAnimationFrame(frame);
   const dt=Math.min(.1,(t-last)/1000||0);last=t;
   an.getByteFrequencyData(freq);
   intensidade(dt);
-  if(ritmo(t))onBeat(t);
+  const batida=ritmo(t);
+  rotQuadro(t,batida);
+  if(batida)onBeat(t);
   const et=EF.t,ed=dt*EF.ag; // relogio dos efeitos;
   flash*=Math.exp(-dt*9);if(flash<.01)flash=0;
   if(blackout){g.fillStyle='#000';g.fillRect(0,0,W,H);return}
 
-  const mode=+$('mode').value,age=t-logoStart,logoOn=age<LOGO_DURA;
+  const mode=modoAtual(),age=t-logoStart,logoOn=age<LOGO_DURA&&!semLogo();
   // Nos outros visuais, o fundo tambem pisca enquanto a logo esta na tela.
   const k=mode===0||mode>=4||logoOn?flash:0;
   g.fillStyle=rgb(color,k);g.fillRect(0,0,W,H);
@@ -706,8 +758,14 @@ function frame(t){
 }
 
 // O Cosmos foi pensado em cores; depois da para voltar ao preto e branco.
-function modoMudou(){const m=+$('mode').value;if(m>=5)$('pal').value='cor';if(m===6)trocaLogo('BE QUIET');if(m===7)trocaLogo('VYNY');if(m===8)trocaLogo('MATRIX');if(m===9)trocaLogo('HEMIT')}
+function modoMudou(){const m=+$('mode').value;if(m>=5)$('pal').value='cor';if(m>=6&&!semLogo())trocaLogo(['BE QUIET','VYNY','MATRIX','HEMIT'][m-6]);rotReinicia()}
 $('mode').onchange=modoMudou;
+const rotRotulo=()=>{const n=+$('rotMin').value;$('rotMinV').textContent=String(n).replace('.',',')+(n<2?' minuto':' minutos')};
+const rotSalva=()=>{try{localStorage.setItem('rotacao',$('rot').value+'|'+$('rotMin').value)}catch(e){}};
+$('rot').onchange=()=>{rotSalva();rotReinicia()};
+$('rotMin').oninput=()=>{rotRotulo();rotSalva();rotMostra(performance.now())};
+try{const[a,b]=(localStorage.getItem('rotacao')||'').split('|');if(b){$('rot').value=a;$('rotMin').value=b}}catch(e){}
+rotRotulo();rotReinicia();
 $('logoSel').onchange=e=>trocaLogo(e.target.value,true);
 try{trocaLogo(localStorage.getItem('logo'))}catch(e){}
 const labels=()=>{for(const i of['sens','max','every','dist','reacao','corte'])$(i+'V').textContent=$(i).value;$('warn').hidden=+$('max').value<=3};
@@ -747,7 +805,7 @@ addEventListener('keydown',e=>{
   else if(k==='h')$('panel').hidden=!$('panel').hidden;
   else if(k==='f')full();
   else if(k==='l')logoWanted=true;
-  else if(k==='g'){const n=Object.keys(LOGOS);trocaLogo(n[(n.indexOf($('logoSel').value)+1)%n.length],true)}
+  else if(k==='g'){const n=[...Object.keys(LOGOS),'Sem logo'];trocaLogo(n[(n.indexOf($('logoSel').value)+1)%n.length],true)}
   else if(k.length===1&&'1234567890'.includes(k)){$('mode').value='1234567890'.indexOf(k);modoMudou()}
   else return;
   document.activeElement.blur();
